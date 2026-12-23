@@ -1,0 +1,15 @@
+{
+  "openai_api_key": "sk-PEGA_AQUI_TU_API_KEY_DE_OPENAI",
+  "sheets_api_url": "https://script.google.com/macros/s/PEGA_AQUI_TU_URL_DE_APPS_SCRIPT/exec",
+  "sheets_api_token": "CristinaReels2026",
+  "color_resaltado_rgb": [
+    1.0,
+    0.84,
+    0.25
+  ],
+  "color_gancho_rgb": [
+    1.0,
+    0.92,
+    0.55
+  ]
+}
