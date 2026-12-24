@@ -54,6 +54,10 @@ def t_range(inicio_s: float, duracion_s: float) -> Timerange:
     return Timerange(ini_us, dur_us)
 
 
+def t_range_us(inicio_us: int, duracion_us: int) -> Timerange:
+    return Timerange(max(0, int(inicio_us)), max(1000, int(duracion_us)))
+
+
 def normalizar_palabra(texto: str) -> str:
     limpio = re.sub(r"[^\wáéíóúüñÁÉÍÓÚÜÑ]", "", texto or "").lower()
     sin_tildes = "".join(
@@ -654,16 +658,40 @@ def generar_subtitulos_desde_palabras(
             "palabra_resaltada": kw_elegida
         })
 
-    # 4. Suavizar transiciones entre subtítulos consecutivos (flujo continuo, sin solapes)
-    for i in range(len(bloques) - 1):
-        sig_ini = bloques[i + 1]["tl_ini"]
-        gap = sig_ini - bloques[i]["tl_fin"]
-        if 0.0 < gap <= 0.28:
-            bloques[i]["tl_fin"] = max(bloques[i]["tl_ini"] + 0.12, sig_ini - 0.01)
-        elif bloques[i]["tl_fin"] > sig_ini:
-            bloques[i]["tl_fin"] = max(bloques[i]["tl_ini"] + 0.12, sig_ini - 0.01)
+    # 4. Ordenar y blindar estrictamente contra cualquier solape (incluso de 1 microsegundo)
+    bloques.sort(key=lambda b: (b["tl_ini"], b["tl_fin"]))
+    limpios = []
+    margen_s = 0.005  # 5ms de respiro garantizado entre subtítulos
 
-    return bloques
+    for b in bloques:
+        ini = max(0.0, float(b["tl_ini"]))
+        fin = max(ini + 0.06, float(b["tl_fin"]))
+
+        if limpios:
+            prev = limpios[-1]
+            # Si el bloque anterior se pasa del inicio actual, recortarlo primero
+            if prev["tl_fin"] > ini - margen_s:
+                if ini - margen_s >= prev["tl_ini"] + 0.08:
+                    prev["tl_fin"] = ini - margen_s
+                else:
+                    # El bloque anterior es demasiado corto para recortarse más: empujar inicio actual
+                    ini = prev["tl_fin"] + margen_s
+                    if fin < ini + 0.08:
+                        fin = ini + 0.08
+            else:
+                # Si hay un micro hueco (< 0.28s), extender el anterior hasta justo antes del actual
+                gap = ini - prev["tl_fin"]
+                if 0.0 < gap <= 0.28 and (ini - margen_s) > prev["tl_fin"]:
+                    prev["tl_fin"] = ini - margen_s
+
+        limpios.append({
+            "tl_ini": ini,
+            "tl_fin": fin,
+            "texto": b["texto"],
+            "palabra_resaltada": b["palabra_resaltada"]
+        })
+
+    return limpios
 
 
 def crear_segmento_texto_legible(texto: str, rango: Timerange, size: float, color: tuple, transform_y: float, bold: bool = True, alpha: float = 1.0, con_borde: bool = True):
@@ -833,47 +861,48 @@ def construir_borrador_capcut(
     script.add_track(cc.TrackType.text, "gancho")
 
     video_mat = cc.VideoMaterial(str(video_path))
-    dur_max_s = video_mat.duration / float(SEC)
+    dur_max_us = int(video_mat.duration)
+    dur_max_s = dur_max_us / float(SEC)
     rutas_usadas = [str(video_path)]
 
-    cursor_tl = 0.0
+    cursor_tl_us = 0
     mapa_tramos = []
 
     for tramo in tramos:
-        ini = max(0.0, min(float(tramo["inicio"]), dur_max_s))
-        fin = max(ini, min(float(tramo["fin"]), dur_max_s))
-        dur = fin - ini
-        if dur < 0.12:
+        ini_us = max(0, min(int(round(float(tramo["inicio"]) * SEC)), dur_max_us))
+        fin_us = max(ini_us, min(int(round(float(tramo["fin"]) * SEC)), dur_max_us))
+        dur_us = fin_us - ini_us
+        if dur_us < int(0.12 * SEC):
             continue
 
         seg_v = cc.VideoSegment(
             video_mat,
-            target_timerange=t_range(cursor_tl, dur),
-            source_timerange=t_range(ini, dur),
+            target_timerange=t_range_us(cursor_tl_us, dur_us),
+            source_timerange=t_range_us(ini_us, dur_us),
             volume=1.0
         )
 
         # Zoom empático sutil solo en tramos con suficiente duración (>= 1.5s)
-        if tramo.get("zoom_suave") and dur >= 1.5:
+        if tramo.get("zoom_suave") and dur_us >= int(1.5 * SEC):
             try:
                 seg_v.add_keyframe(cc.KeyframeProperty.uniform_scale, 0, 1.0)
-                seg_v.add_keyframe(cc.KeyframeProperty.uniform_scale, int(round(dur * SEC)), 1.09)
+                seg_v.add_keyframe(cc.KeyframeProperty.uniform_scale, dur_us, 1.09)
             except Exception:
                 seg_v.add_keyframe(cc.KeyframeProperty.scale_x, 0, 1.0)
                 seg_v.add_keyframe(cc.KeyframeProperty.scale_y, 0, 1.0)
-                seg_v.add_keyframe(cc.KeyframeProperty.scale_x, int(round(dur * SEC)), 1.09)
-                seg_v.add_keyframe(cc.KeyframeProperty.scale_y, int(round(dur * SEC)), 1.09)
+                seg_v.add_keyframe(cc.KeyframeProperty.scale_x, dur_us, 1.09)
+                seg_v.add_keyframe(cc.KeyframeProperty.scale_y, dur_us, 1.09)
 
         script.add_segment(seg_v, "video_principal")
         mapa_tramos.append({
-            "orig_ini": ini,
-            "orig_fin": fin,
-            "tl_ini": cursor_tl,
-            "tl_fin": cursor_tl + dur
+            "orig_ini": ini_us / float(SEC),
+            "orig_fin": fin_us / float(SEC),
+            "tl_ini": cursor_tl_us / float(SEC),
+            "tl_fin": (cursor_tl_us + dur_us) / float(SEC)
         })
-        cursor_tl += dur
+        cursor_tl_us += dur_us
 
-    duracion_habla = cursor_tl
+    duracion_habla = cursor_tl_us / float(SEC)
 
     # 1. Gancho fijo primeros 3 segundos (con borde oscuro legible)
     texto_gancho = (decision.get("titulo_gancho") or "").strip()
@@ -927,13 +956,25 @@ def construir_borrador_capcut(
 
     mapa_resaltados = {}
     subs_agregados = 0
+    ultimo_sub_fin_us = 0
+    min_sub_dur_us = int(0.08 * SEC)
+
     for b in bloques_sub:
-        dur_sub = b["tl_fin"] - b["tl_ini"]
-        if dur_sub < 0.08:
+        ini_us = max(0, int(round(b["tl_ini"] * SEC)))
+        fin_us = max(ini_us + min_sub_dur_us, int(round(b["tl_fin"] * SEC)))
+
+        # Garantía matemática de cero solapamiento en microsegundos
+        if ini_us < ultimo_sub_fin_us:
+            ini_us = ultimo_sub_fin_us
+        if fin_us > cursor_tl_us:
+            fin_us = cursor_tl_us
+        dur_us = fin_us - ini_us
+        if dur_us < min_sub_dur_us:
             continue
+
         seg_sub = crear_segmento_texto_legible(
             b["texto"],
-            t_range(b["tl_ini"], dur_sub),
+            t_range_us(ini_us, dur_us),
             size=8.2,
             color=(1.0, 1.0, 1.0),
             transform_y=-0.46,
@@ -941,6 +982,7 @@ def construir_borrador_capcut(
             con_borde=True
         )
         script.add_segment(seg_sub, "subtitulos")
+        ultimo_sub_fin_us = ini_us + dur_us
         subs_agregados += 1
         if b["palabra_resaltada"]:
             mapa_resaltados[b["texto"]] = b["palabra_resaltada"]
@@ -952,8 +994,8 @@ def construir_borrador_capcut(
         rutas_usadas.append(str(outro_path))
         seg_outro = cc.VideoSegment(
             outro_mat,
-            target_timerange=t_range(cursor_tl, outro_mat.duration / float(SEC)),
-            source_timerange=Timerange(0, outro_mat.duration),
+            target_timerange=t_range_us(cursor_tl_us, int(outro_mat.duration)),
+            source_timerange=t_range_us(0, int(outro_mat.duration)),
             volume=1.0
         )
         script.add_segment(seg_outro, "video_principal")
@@ -999,6 +1041,8 @@ def main():
         ritmo_str = str(fila.get("Ritmo", "Estándar Mixto"))
         print(f"\n▶️ Procesando Orden #{orden_id} ({criterio_archivo}) | Ritmo: {ritmo_str}...")
 
+        video_original = None
+        destino_final_video = None
         try:
             actualizar_fila_sheets(config, row_index, {"Estado": "⏳ Procesando..."})
             video_original = buscar_video_en_icloud(criterio_archivo)
@@ -1041,6 +1085,13 @@ def main():
             print(f"✅ ¡Orden #{orden_id} completada! Proyecto creado: {nombre_proyecto}")
 
         except Exception as e:
+            # Si falló después de mover el video, devolverlo a 01_Por_Editar para reintentar fácil
+            if destino_final_video and video_original and destino_final_video.exists() and not video_original.exists():
+                try:
+                    shutil.move(str(destino_final_video), str(video_original))
+                    print(f"↩️ Video devuelto a 01_Por_Editar: {video_original.name}")
+                except Exception:
+                    pass
             msg_err = f"❌ Error: {str(e)[:180]}"
             print(msg_err)
             try:
