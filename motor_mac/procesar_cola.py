@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 Motor Autónomo de Edición para CapCut macOS (@psicologa_cristinacastillo)
+Compatible con Mac Intel y Mac Apple Silicon (sin necesidad de Homebrew).
 Lee órdenes pendientes desde Google Sheets (vía Apps Script Web App),
 descarga el video desde iCloud Drive si está en la nube, transcribe con OpenAI Whisper,
 aplica el Prompt Maestro con GPT-4o y construye el borrador nativo en CapCut Mac.
@@ -19,6 +20,13 @@ import requests
 from openai import OpenAI
 import pycapcut as cc
 from pycapcut import SEC, Timerange
+
+# Garantizar FFmpeg automáticamente (sin necesitar Homebrew)
+try:
+    import static_ffmpeg
+    static_ffmpeg.add_paths(weak=True)
+except Exception:
+    pass
 
 # --- RUTAS BASE EN MACOS ---
 HOME = Path.home()
@@ -44,7 +52,7 @@ def cargar_config() -> dict:
     if not SECRETS_PATH.exists():
         raise FileNotFoundError(
             f"No se encontró el archivo de configuración en: {SECRETS_PATH}\n"
-            "Copia config_local.ejemplo.json a esa ruta y completa tu openai_api_key y sheets_api_url."
+            "Crea ese archivo con tu openai_api_key y sheets_api_url."
         )
     with open(SECRETS_PATH, "r", encoding="utf-8") as f:
         return json.load(f)
@@ -125,8 +133,13 @@ def buscar_video_en_icloud(criterio: str) -> Path:
 
 
 def extraer_audio_mp3(video_path: Path, mp3_salida: Path):
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        from static_ffmpeg import run as sff_run
+        ffmpeg_bin, _ = sff_run.get_or_fetch_platform_executables_else_raise()
+
     cmd = [
-        "ffmpeg", "-y", "-i", str(video_path),
+        ffmpeg_bin, "-y", "-i", str(video_path),
         "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k",
         str(mp3_salida)
     ]
