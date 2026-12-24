@@ -7,7 +7,7 @@ import requests
 import streamlit as st
 
 # ==========================================================
-# CONFIGURACIÓN DE MARCA (Puedes editar el nombre aquí)
+# CONFIGURACIÓN DE MARCA Y ENLACE DE ICLOUD
 # ==========================================================
 NOMBRE_APP = "Estudio Cristi · Agente de Reels"
 SUBTITULO_MARCA = "@psicologa_cristinacastillo · Psicóloga Clínica"
@@ -15,6 +15,8 @@ FRASE_BIENVENIDA = (
     "Tu espacio creativo para transformar tus grabaciones en Reels "
     "con calma, coherencia visual y tu sello personal."
 )
+
+URL_CARPETA_ICLOUD = "https://www.icloud.com/iclouddrive/0f2khQRC0mDSE10pu1yUN8hWQ"
 
 st.set_page_config(
     page_title=NOMBRE_APP,
@@ -195,27 +197,103 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.marker-sec-3) {
 .sec-desc {
     font-size: 0.89rem;
     color: var(--text-muted);
-    margin: 0 0 1.1rem 0;
+    margin: 0 0 1rem 0;
     line-height: 1.48;
 }
 
-/* Bloque guía de iCloud dentro de Sección 1 */
+/* Botones de acción rápida en Sección 1 (iPhone Fotos + Carpeta iCloud) */
+.action-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.62rem;
+    margin-bottom: 1rem;
+}
+
+a.studio-btn-primary,
+a.studio-btn-primary:visited {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    width: 100%;
+    text-decoration: none !important;
+    background: linear-gradient(135deg, #C4867B 0%, #A6675D 100%);
+    color: #FFFFFF !important;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 0.94rem;
+    font-weight: 600;
+    padding: 0.78rem 1.1rem;
+    border-radius: 15px;
+    box-shadow: 0 7px 18px rgba(166, 103, 93, 0.24);
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+    box-sizing: border-box;
+}
+
+a.studio-btn-primary:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 9px 22px rgba(166, 103, 93, 0.32);
+    color: #FFFFFF !important;
+}
+
+a.studio-btn-soft,
+a.studio-btn-soft:visited {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    width: 100%;
+    text-decoration: none !important;
+    background-color: rgba(255, 255, 255, 0.86);
+    color: var(--accent-rose-dark) !important;
+    border: 1px solid rgba(185, 122, 112, 0.28);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 0.88rem;
+    font-weight: 600;
+    padding: 0.68rem 1rem;
+    border-radius: 14px;
+    transition: background-color 0.16s ease, transform 0.16s ease;
+    box-sizing: border-box;
+}
+
+a.studio-btn-soft:hover {
+    background-color: #FFFFFF;
+    transform: translateY(-1px);
+    color: var(--accent-rose-dark) !important;
+}
+
+/* Bloque guía paso a paso dentro de Sección 1 */
 .icloud-card {
     background-color: rgba(255, 255, 255, 0.72);
     border-radius: 16px;
-    padding: 1rem 1.1rem;
+    padding: 0.95rem 1.05rem;
     margin-bottom: 1.1rem;
-    font-size: 0.86rem;
+    font-size: 0.84rem;
     color: var(--text-main);
     line-height: 1.5;
 }
 
+.icloud-steps {
+    margin: 0.35rem 0 0 0;
+    padding-left: 1.15rem;
+}
+
+.icloud-steps li {
+    margin-bottom: 0.28rem;
+}
+
 .icloud-path {
     display: inline-block;
-    margin-top: 0.35rem;
+    margin-top: 0.18rem;
     font-weight: 600;
     color: var(--accent-rose-dark);
-    font-size: 0.84rem;
+    font-size: 0.82rem;
+}
+
+.icloud-hint {
+    margin-top: 0.45rem;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    font-style: italic;
 }
 
 /* Nota suave de funcionamiento automático */
@@ -370,6 +448,22 @@ except Exception:
     st.error("Falta configurar [sheets_api] con 'url' y 'token' en Settings -> Secrets de Streamlit.")
     st.stop()
 
+ICLOUD_LINK = URL_CARPETA_ICLOUD.strip()
+if not ICLOUD_LINK:
+    try:
+        ICLOUD_LINK = str(st.secrets["icloud"]["folder_url"]).strip()
+    except Exception:
+        ICLOUD_LINK = ""
+
+if ICLOUD_LINK:
+    BOTON_CARPETA_HREF = ICLOUD_LINK
+    BOTON_CARPETA_TARGET = 'target="_blank" rel="noopener noreferrer"'
+    BOTON_CARPETA_LABEL = "☁️ Abrir carpeta Reels_Cristina"
+else:
+    BOTON_CARPETA_HREF = "shareddocuments://"
+    BOTON_CARPETA_TARGET = ""
+    BOTON_CARPETA_LABEL = "📁 Abrir app Archivos (iCloud)"
+
 
 def leer_ordenes():
     resp = requests.get(API_URL, params={"token": API_TOKEN}, timeout=20)
@@ -407,16 +501,35 @@ col_izq, col_der = st.columns([1, 1.32], gap="large")
 
 with col_izq:
     with panel_seccion("panel_video"):
-        st.markdown("""
+        st.markdown(f"""
         <div class="marker-sec-1"></div>
         <span class="sec-tag tag-rose">Sección 01 · Video crudo</span>
         <h2 class="sec-heading">Tu grabación del iPhone</h2>
         <p class="sec-desc">
-            Sube primero el video a tu carpeta compartida de iCloud para que tu MacBook lo encuentre al instante.
+            Abre tu galería, elige el video grabado y guárdalo en la carpeta compartida de iCloud para que tu agente lo tome al instante.
         </p>
+
+        <div class="action-stack">
+            <a class="studio-btn-primary" href="photos-redirect://">
+                📸 Abrir Fotos del iPhone
+            </a>
+            <a class="studio-btn-soft" href="{BOTON_CARPETA_HREF}" {BOTON_CARPETA_TARGET}>
+                {BOTON_CARPETA_LABEL}
+            </a>
+        </div>
+
         <div class="icloud-card">
-            Desde <strong>Fotos</strong> toca <em>Compartir &rsaquo; Guardar en Archivos</em> y elige:<br>
-            <span class="icloud-path">☁️ iCloud Drive &rsaquo; Reels_Cristina &rsaquo; 01_Por_Editar</span>
+            <strong>Cómo guardar tu video en 10 segundos:</strong>
+            <ol class="icloud-steps">
+                <li>Toca <strong>Abrir Fotos del iPhone</strong> y selecciona tu video.</li>
+                <li>Toca <em>Compartir &rsaquo; Guardar en Archivos</em>.</li>
+                <li>Guárdalo en:<br>
+                    <span class="icloud-path">☁️ iCloud Drive &rsaquo; Reels_Cristina &rsaquo; 01_Por_Editar</span>
+                </li>
+            </ol>
+            <div class="icloud-hint">
+                Después de la primera vez, tu iPhone recordará esa carpeta automáticamente.
+            </div>
         </div>
         """, unsafe_allow_html=True)
 
